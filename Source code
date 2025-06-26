@@ -1,0 +1,109 @@
+
+
+# Install necessary libraries (run only once)
+!pip install numpy pandas matplotlib scikit-learn requests
+
+# Import libraries
+import os
+import requests
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from datetime import datetime
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error
+import json # Import the json module here
+
+# Set your NASA API key
+NASA_API_KEY = "LjSZdgYLsR6cXrHtIkt482j7XYuD6jzPyRS1zy4j" # 🔐 Replace with your actual key from https://api.nasa.
+# Fetch CME event data from DONKI
+def fetch_cme_events(start_date="2023-01-01", end_date="2024-01-01"):
+    url = (
+        f"https://api.nasa.gov/DONKI/CME?"
+        f"startDate={start_date}&endDate={end_date}&api_key={NASA_API_KEY}"
+    )
+    resp = requests.get(url)
+    resp.raise_for_status()
+    data= resp.json()
+    return data
+
+events = fetch_cme_events()
+print(f"Retrieved {len(events)} CME events")
+
+#for i, event in enumerate(events[:5]):
+    #print(f"\n---- CME Event {i+1} ----")
+    #print(json.dumps(event, indent=2))
+
+# Build dataset with transit times
+records = []
+for evt in events:
+    analyse = evt.get("cmeAnalyses", [])
+    if not analyses:
+        continue  # Skip events with no analysis data
+
+    ann=analyse [0]# Use first available analysis
+    origin = evt.get("startTime")
+    arrival = evt.get("submissionTime")
+    speed = ann.get("speed")
+    half_angle = ann.get("halfAngle")
+
+    if not(origin and arrival and speed and half_angle):
+        continue # Skip incomplete data
+
+    start = datetime.fromisoformat(origin.replace("Z", "+00:00"))
+    end   = datetime.fromisoformat(arrival.replace("Z", "+00:00"))
+    transit_hours = (end - start).total_seconds() / 3600
+
+
+
+
+    records.append({
+        "speed": speed,
+        "width": half_angle * 2 if half_angle else np.nan,
+        "transit_hours": transit_hours
+    })
+
+
+df = pd.DataFrame(records)
+print(f" Dataset: {df.shape[0]} usable records")
+print(df.head())
+
+# Visualize relationship between speed and transit time
+plt.figure(figsize=(8, 5))
+plt.scatter(df["speed"], df["transit_hours"], alpha=0.7)
+plt.xlabel("CME Speed (km/s)")
+plt.ylabel("Transit Time (hours)")
+plt.title("CME Speed vs. Transit Time")
+plt.grid(True)
+plt.show()
+
+# Train-test split and ML model
+X = df[["speed", "width"]]
+y = df["transit_hours"]
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+model = RandomForestRegressor(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+preds = model.predict(X_test)
+
+print("Mean Absolute Error (hours):", mean_absolute_error(y_test, preds))
+
+#  Visualize the predictions against actual values
+plt.figure(figsize=(8, 5))
+plt.scatter(y_test, preds, alpha=0.7)
+plt.xlabel("Actual Transit Hours")
+plt.ylabel("Predicted Transit Hours")
+plt.title("Model Predictions vs Actual")
+plt.plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], "r--")
+plt.grid(True)
+plt.show()
+
+# Save the trained model
+import joblib
+model_filename = "cme_transit_rf_model.joblib"
+joblib.dump(model, model_filename)
+print(f"✅ Model saved as {model_filename}")
+
+# Summary output
+print("✅ Finished: CME model built and plotted!")
